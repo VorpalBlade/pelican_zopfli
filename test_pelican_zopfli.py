@@ -19,6 +19,10 @@
 import os
 import tempfile
 import time
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import pytest
 from hashlib import sha512
 
 import pelican_zopfli
@@ -113,3 +117,24 @@ def test_overwrites_gzip_file(tmpdir):
 def get_hash(filepath):
     with open(filepath, 'rb') as fh:
         return sha512(fh.read()).hexdigest()
+
+
+def test_cache_settings(tmpdir):
+    for name in ('page.html', 'custom.xml', 'skip.html', 'image.png'):
+        tmpdir.join(name).write('compressible ' * 100)
+    settings = {
+        'OUTPUT_PATH': str(tmpdir),
+        'PELICAN_ZOPFLI_ITERATIONS': 3,
+        'PELICAN_ZOPFLI_EXCLUDE_TYPES': ['.xml'],
+        'PELICAN_ZOPFLI_SKIP': lambda path: path.endswith('skip.html'),
+    }
+    with patch.object(pelican_zopfli, 'create_gzip_file') as compress:
+        pelican_zopfli.create_gzip_cache(SimpleNamespace(settings=settings))
+    compress.assert_called_once_with(str(tmpdir.join('page.html')), False, 3)
+
+
+@pytest.mark.parametrize('iterations', [0, -1, 1.5, True])
+def test_invalid_iterations(iterations):
+    settings = {'PELICAN_ZOPFLI_ITERATIONS': iterations}
+    with pytest.raises(ValueError, match='PELICAN_ZOPFLI_ITERATIONS'):
+        pelican_zopfli.create_gzip_cache(SimpleNamespace(settings=settings))

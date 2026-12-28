@@ -40,6 +40,13 @@ quite slow.
 * `PELICAN_ZOPFLI_OVERWRITE`
   If True, the original files will be replaced by the gzip-compressed files. 
   This is useful for static hosting services (e.g S3). Defaults to False.
+* `PELICAN_ZOPFLI_ITERATIONS` sets the compression iteration count. Use a
+  positive integer (default 15). More iterations trade time for compression.
+* `PELICAN_ZOPFLI_EXCLUDE_TYPES` adds suffixes to the built-in exclusions,
+  for example `['.xml', '.map']`.
+* `PELICAN_ZOPFLI_SKIP` accepts a callable that receives the output file path.
+  Return a truthy value to skip that file. For example, use
+  `lambda path: path.endswith('large-report.html')`.
   
  [gzip_cache]: <https://github.com/getpelican/pelican-plugins/tree/master/gzip_cache>
  [zopfli]: <https://github.com/google/zopfli>

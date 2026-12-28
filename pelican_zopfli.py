@@ -75,24 +75,35 @@ def create_gzip_cache(pelican: Pelican):
 
     :param pelican: The Pelican instance
     """
+    settings = pelican.settings
+    iterations = settings.get('PELICAN_ZOPFLI_ITERATIONS', ZOPFLI_ITERATIONS)
+    if type(iterations) is not int or iterations < 1:
+        raise ValueError('PELICAN_ZOPFLI_ITERATIONS must be a positive integer')
+    extra = settings.get('PELICAN_ZOPFLI_EXCLUDE_TYPES', ())
+    if isinstance(extra, str):
+        extra = (extra,)
+    excluded = EXCLUDE_TYPES.union(extra)
+    skip = settings.get('PELICAN_ZOPFLI_SKIP')
     to_process = []
     for dirpath, _, filenames in os.walk(pelican.settings['OUTPUT_PATH']):
         for name in filenames:
-            if should_compress(name):
-                to_process.append(os.path.join(dirpath, name))
+            path = os.path.join(dirpath, name)
+            if should_compress(name, excluded) and not (skip and skip(path)):
+                to_process.append(path)
 
     overwrite = should_overwrite(pelican.settings)
 
     with parallel_backend('threading'):
-        Parallel()(delayed(create_gzip_file)(e, overwrite) for e in to_process)
+        Parallel()(delayed(create_gzip_file)(path, overwrite, iterations)
+                   for path in to_process)
 
 
-def should_compress(filename: str):
+def should_compress(filename: str, excluded=EXCLUDE_TYPES):
     """Check if the filename is a type of file that should be compressed.
 
     :param filename: A file name to check against
     """
-    for extension in EXCLUDE_TYPES:
+    for extension in excluded:
         if filename.endswith(extension):
             return False
 
@@ -108,7 +119,7 @@ def should_overwrite(settings: Mapping[str, Any]):
                         settings.get('GZIP_CACHE_OVERWRITE', False))
 
 
-def create_gzip_file(filepath: str, overwrite: bool):
+def create_gzip_file(filepath: str, overwrite: bool, iterations=ZOPFLI_ITERATIONS):
     """Create a gzipped file in the same directory with a filepath.gz name.
 
     :param filepath: A file to compress
@@ -118,7 +129,7 @@ def create_gzip_file(filepath: str, overwrite: bool):
 
     with open(filepath, 'rb') as uncompressed:
         gzip_compress_obj = zopfli.ZopfliCompressor(
-            zopfli.ZOPFLI_FORMAT_GZIP, iterations=ZOPFLI_ITERATIONS)
+            zopfli.ZOPFLI_FORMAT_GZIP, iterations=iterations)
 
         uncompressed_data = uncompressed.read()
         gzipped_data = gzip_compress_obj.compress(uncompressed_data)
@@ -134,12 +145,11 @@ def create_gzip_file(filepath: str, overwrite: bool):
                 compressed.write(gzipped_data)
             except Exception as ex:
                 logger.critical('Gzip compression failed: %s' % ex)
+                raise
 
-        if overwrite:
-            logger.debug('Overwriting: %s with %s' %
-                         (filepath, compressed_path))
-            os.remove(filepath)
-            os.rename(compressed_path, filepath)
+    if overwrite:
+        logger.debug('Overwriting: %s with %s' % (filepath, compressed_path))
+        os.replace(compressed_path, filepath)
 
 
 def register():
